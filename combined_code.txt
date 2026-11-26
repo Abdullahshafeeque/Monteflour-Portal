@@ -994,8 +994,7 @@ body{font-family:'Barlow',sans-serif;background:var(--off-white);color:var(--tex
 .qty-btn{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:var(--sky-light);color:var(--navy);font-size:1rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .qty-val{font-weight:700;min-width:20px;text-align:center;display:inline-block;}
 .coupon-row{display:flex;gap:.6rem;margin:1.2rem 0;}
-.coupon-row input{flex:1;padding:.7rem .9rem;border:1px solid var(--border);border-radius:6px;font-size:.88rem;text-transform:uppercase;}
-.coupon-row button{padding:.7rem 1.2rem;background:var(--navy);color:#fff;border:none;border-radius:6px;font-weight:600;font-size:.82rem;letter-spacing:.04em;cursor:pointer;white-space:nowrap;}
+.coupon-row input{flex:1;padding:.7rem .9rem;border:1px solid var(--border);border-radius:6px;font-size:16px;text-transform:uppercase;}.coupon-row button{padding:.7rem 1.2rem;background:var(--navy);color:#fff;border:none;border-radius:6px;font-weight:600;font-size:.82rem;letter-spacing:.04em;cursor:pointer;white-space:nowrap;}
 .coupon-row button:hover{background:var(--navy-light);}
 .coupon-msg{font-size:.8rem;margin-top:-.5rem;margin-bottom:1rem;min-height:1em;}
 .coupon-msg.ok{color:#2E8B57;}
@@ -1006,13 +1005,20 @@ body{font-family:'Barlow',sans-serif;background:var(--off-white);color:var(--tex
 .form-group{margin-bottom:1rem;}
 .form-row-2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;}
 label{display:block;font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--slate);margin-bottom:.35rem;}
-input,textarea,select{width:100%;padding:.75rem .9rem;border:1px solid var(--border);border-radius:6px;font-size:.92rem;font-family:inherit;color:var(--text);}
+input,textarea,select{width:100%;padding:.75rem .9rem;border:1px solid var(--border);border-radius:6px;font-size:16px;font-family:inherit;color:var(--text);}
 input:focus,textarea:focus,select:focus{outline:2px solid var(--sky-deep);border-color:var(--sky-deep);}
 .pay-btn{width:100%;padding:1rem;background:var(--navy);color:#fff;border:none;border-radius:8px;font-family:'Barlow Condensed',sans-serif;font-size:1.05rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;margin-top:1rem;transition:background .2s;}
 .pay-btn:hover{background:var(--navy-light);}
 .pay-btn:disabled{opacity:.6;cursor:not-allowed;}
 .form-error{background:#fde8e8;color:#C0392B;padding:.8rem 1rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem;}
 .secure-note{text-align:center;font-size:.75rem;color:var(--muted);margin-top:.9rem;}
+.confirm-overlay{position:fixed;inset:0;z-index:9999;background:rgba(27,58,92,.92);display:flex;align-items:center;justify-content:center;padding:1.5rem;}
+.confirm-box{background:var(--off-white);border-radius:12px;padding:2.2rem 1.8rem;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.25);}
+.confirm-spinner{width:54px;height:54px;margin:0 auto 1.2rem;border:5px solid var(--sky);border-top-color:var(--navy);border-radius:50%;animation:mf-spin .9s linear infinite;}
+.confirm-box h2{font-family:'Bebas Neue',sans-serif;font-size:1.7rem;letter-spacing:.04em;color:var(--navy);margin-bottom:.6rem;}
+.confirm-box p{font-size:.9rem;color:var(--text);font-weight:600;line-height:1.5;}
+.confirm-box .confirm-sub{font-weight:400;color:var(--muted);font-size:.8rem;margin-top:.5rem;}
+@keyframes mf-spin{to{transform:rotate(360deg);}}
 
 /* ---------- order success ---------- */
 .success-wrap{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:2rem;}
@@ -1259,6 +1265,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
         <link
           href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@600;700;800&display=swap"
           rel="stylesheet"
@@ -3513,6 +3520,7 @@ export default function CheckoutPage() {
   });
   const [error, setError] = useState('');
   const [paying, setPaying] = useState(false);
+    const [confirming, setConfirming] = useState(false);
   const [razorpayReady, setRazorpayReady] = useState(false);
   const [shippingRule, setShippingRule] = useState<ShippingRule | null>({ shipping_fee: 90, free_shipping_above: 0 });
 
@@ -3613,16 +3621,23 @@ export default function CheckoutPage() {
         prefill: { name: data.name, email: data.email, contact: data.phone },
         theme: { color: '#1B3A5C' },
         handler: async function (response: any) {
-          const verifyRes = await fetch('/api/verify-payment', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(response),
-          });
-          const verifyData = await verifyRes.json();
-          if (verifyData.success) {
-            window.location.href = '/order-success?order=' + encodeURIComponent(verifyData.order_number);
-          } else {
-            setError('Payment could not be verified. If money was deducted, contact help@monteflour.com.');
+          setConfirming(true);
+          try {
+            const verifyRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(response),
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyData.success) {
+              window.location.href = '/order-success?order=' + encodeURIComponent(verifyData.order_number);
+            } else {
+              setConfirming(false);
+              setError('Payment could not be verified. If money was deducted, contact help@monteflour.com.');
+            }
+          } catch {
+            setConfirming(false);
+            setError('Could not confirm your payment. If money was deducted, contact help@monteflour.com.');
           }
         },
         modal: {
@@ -3643,6 +3658,16 @@ export default function CheckoutPage() {
 
   return (
     <>
+      {confirming && (
+        <div className="confirm-overlay" role="alert" aria-live="assertive">
+          <div className="confirm-box">
+            <div className="confirm-spinner" />
+            <h2>Confirming your payment</h2>
+            <p>Please don&apos;t close, refresh or go back.</p>
+            <p className="confirm-sub">This takes a few seconds. Your order will be placed automatically.</p>
+          </div>
+        </div>
+      )}
       <Script
         src="https://checkout.razorpay.com/v1/checkout.js"
         strategy="afterInteractive"
@@ -6232,6 +6257,11 @@ export function supabaseBrowser() {
               }
              );
              }
+
+
+===== FILE: src\types\css.d.ts =====
+
+declare module '*.css';
 
 
 ===== FILE: supabase\schema.sql =====

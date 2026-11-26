@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Script from 'next/script';
+import { haptic } from '../../lib/haptics';
 
 const UNIT_PRICE = Number(process.env.NEXT_PUBLIC_PRODUCT_PRICE || 0);
 const PRODUCT_NAME = process.env.NEXT_PUBLIC_PRODUCT_NAME || 'Monteflour';
@@ -53,6 +54,8 @@ export default function CheckoutPage() {
     if (stored) setUtm(JSON.parse(stored));
   }, []);
 
+  useEffect(() => { if (error) haptic('error'); }, [error]);
+
   const subtotal = UNIT_PRICE * qty;
   const discount = appliedCoupon ? Math.min(appliedCoupon.discount_amount, subtotal) : 0;
   const afterDiscount = subtotal - discount;
@@ -72,9 +75,11 @@ export default function CheckoutPage() {
       });
       const data = await res.json();
       if (data.valid) {
+        haptic('success');
         setAppliedCoupon({ code: data.code, discount_amount: data.discount_amount });
         setCouponMsg({ text: data.message, ok: true });
       } else {
+        haptic('error');
         setAppliedCoupon(null);
         setCouponMsg({ text: data.message, ok: false });
       }
@@ -93,6 +98,7 @@ export default function CheckoutPage() {
   }
 
   function changeQty(delta: number) {
+    haptic('light');
     setQty((q) => Math.max(1, q + delta));
     if (appliedCoupon) {
       setAppliedCoupon(null);
@@ -103,6 +109,7 @@ export default function CheckoutPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    haptic('medium');
 
     if (!razorpayReady || typeof window.Razorpay === 'undefined') {
       setError('Payment is still loading — please wait a couple of seconds and try again.');
@@ -144,6 +151,7 @@ export default function CheckoutPage() {
             });
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
+              haptic('success');
               window.location.href = '/order-success?order=' + encodeURIComponent(verifyData.order_number);
             } else {
               setConfirming(false);
@@ -216,7 +224,7 @@ export default function CheckoutPage() {
                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                 placeholder="Coupon code"
               />
-              <button type="button" onClick={() => applyCoupon(couponInput)}>Apply</button>
+              <button type="button" onClick={() => { haptic('light'); applyCoupon(couponInput); }}>Apply</button>
             </div>
             {couponMsg && <div className={`coupon-msg ${couponMsg.ok ? 'ok' : 'err'}`}>{couponMsg.text}</div>}
 
