@@ -26,12 +26,15 @@ export async function POST(req: NextRequest) {
   const city = String(body.city || '').trim();
   const state = String(body.state || '').trim();
   const pincode = String(body.pincode || '').trim();
-  const quantity = Math.max(1, parseInt(body.quantity) || 1);
+  const quantity = Math.min(100, Math.max(1, parseInt(body.quantity) || 1));
   const couponCode = String(body.coupon_code || '').trim().toUpperCase();
   const utmSource = String(body.utm_source || '').trim().slice(0, 100) || null;
   const utmMedium = String(body.utm_medium || '').trim().slice(0, 100) || null;
   const utmCampaign = String(body.utm_campaign || '').trim().slice(0, 100) || null;
 
+    if (name.length > 100 || address1.length > 200 || address2.length > 200 || city.length > 80 || state.length > 60 || email.length > 120) {
+    return NextResponse.json({ error: 'One of the fields is too long.' }, { status: 400 });
+  }
   if (!name || !phone || !email || !address1 || !city || !state || !pincode) {
     return NextResponse.json({ error: 'Please fill in all required fields.' }, { status: 400 });
   }

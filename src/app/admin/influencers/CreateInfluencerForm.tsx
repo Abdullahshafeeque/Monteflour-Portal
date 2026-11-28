@@ -41,7 +41,7 @@ export default function CreateInfluencerForm() {
       if (res.status === 207) {
         setMessage({ type: 'error', text: data.message || 'Influencer created, but the coupon could not be linked.' });
       } else {
-        setMessage({ type: 'success', text: 'Influencer account created.' });
+        setMessage({ type: 'success', text: data.message || 'Influencer account created.' });
       }
       setName('');
       setEmail('');

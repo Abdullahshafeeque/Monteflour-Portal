@@ -21,6 +21,14 @@ export default async function OrderSuccessPage({
     order = data;
   }
 
+  const firstName = order ? String(order.customer_name).split(' ')[0] : '';
+  const maskedEmail = order
+    ? (() => {
+        const [u, d] = String(order.email).split('@');
+        return `${u.slice(0, 2)}***@${d}`;
+      })()
+    : '';
+
   return (
     <div className="success-wrap">
       <div className="success-box">
@@ -28,10 +36,10 @@ export default async function OrderSuccessPage({
           <>
             <div className="icon">✅</div>
             <h1>Order Confirmed!</h1>
-            <p>Thank you, {order.customer_name}. Your order has been placed successfully.</p>
+            <p>Thank you, {firstName}. Your order has been placed successfully.</p>
             <div className="order-num">Order #{order.order_number}</div>
             <p>
-              A confirmation has been recorded for {order.email}. Your total was ₹
+              A confirmation has been recorded for {maskedEmail}. Your total was ₹
               {Number(order.total_amount).toFixed(2)}.
             </p>
           </>

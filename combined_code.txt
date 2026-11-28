@@ -1251,6 +1251,12 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--sky-deep);border
 .age-filter input{width:80px;padding:.4rem .6rem;font-size:.8rem;}
 .filter-count{margin-left:auto;font-size:.8rem;color:var(--muted);font-weight:600;}
 
+/* ---------- touch feedback ---------- */
+button,.qty-btn,.pay-btn{-webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+.qty-btn:active{transform:scale(.88);}
+.pay-btn:active:not(:disabled){transform:scale(.98);}
+.coupon-row button:active{transform:scale(.96);}
+
 
 ===== FILE: src\app\layout.tsx =====
 
@@ -3487,6 +3493,7 @@ export async function POST(req: NextRequest) {
 'use client';
 import { useState, useEffect } from 'react';
 import Script from 'next/script';
+import { haptic } from '../../lib/haptics';
 
 const UNIT_PRICE = Number(process.env.NEXT_PUBLIC_PRODUCT_PRICE || 0);
 const PRODUCT_NAME = process.env.NEXT_PUBLIC_PRODUCT_NAME || 'Monteflour';
@@ -3539,6 +3546,8 @@ export default function CheckoutPage() {
     if (stored) setUtm(JSON.parse(stored));
   }, []);
 
+  useEffect(() => { if (error) haptic('error'); }, [error]);
+
   const subtotal = UNIT_PRICE * qty;
   const discount = appliedCoupon ? Math.min(appliedCoupon.discount_amount, subtotal) : 0;
   const afterDiscount = subtotal - discount;
@@ -3558,9 +3567,11 @@ export default function CheckoutPage() {
       });
       const data = await res.json();
       if (data.valid) {
+        haptic('success');
         setAppliedCoupon({ code: data.code, discount_amount: data.discount_amount });
         setCouponMsg({ text: data.message, ok: true });
       } else {
+        haptic('error');
         setAppliedCoupon(null);
         setCouponMsg({ text: data.message, ok: false });
       }
@@ -3579,6 +3590,7 @@ export default function CheckoutPage() {
   }
 
   function changeQty(delta: number) {
+    haptic('light');
     setQty((q) => Math.max(1, q + delta));
     if (appliedCoupon) {
       setAppliedCoupon(null);
@@ -3589,6 +3601,7 @@ export default function CheckoutPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    haptic('medium');
 
     if (!razorpayReady || typeof window.Razorpay === 'undefined') {
       setError('Payment is still loading — please wait a couple of seconds and try again.');
@@ -3630,6 +3643,7 @@ export default function CheckoutPage() {
             });
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
+              haptic('success');
               window.location.href = '/order-success?order=' + encodeURIComponent(verifyData.order_number);
             } else {
               setConfirming(false);
@@ -3702,7 +3716,7 @@ export default function CheckoutPage() {
                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                 placeholder="Coupon code"
               />
-              <button type="button" onClick={() => applyCoupon(couponInput)}>Apply</button>
+              <button type="button" onClick={() => { haptic('light'); applyCoupon(couponInput); }}>Apply</button>
             </div>
             {couponMsg && <div className={`coupon-msg ${couponMsg.ok ? 'ok' : 'err'}`}>{couponMsg.text}</div>}
 
@@ -5919,6 +5933,37 @@ export function currentFinancialYear(date: Date = new Date()): string {
   const shortStart = String(startYear).slice(-2);
   const shortEnd = String(startYear + 1).slice(-2);
   return `${shortStart}-${shortEnd}`;
+}
+
+
+===== FILE: src\lib\haptics.ts =====
+
+type Kind = 'light' | 'medium' | 'success' | 'error';
+const PATTERNS: Record<Kind, number | number[]> = {
+  light: 10, medium: 20, success: [15, 40, 25], error: [40, 60, 40],
+};
+
+let label: HTMLLabelElement | null = null;
+function iosTick() {
+  if (!label) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    input.id = '__haptic';
+    input.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+    label = document.createElement('label');
+    label.htmlFor = input.id;
+    label.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+    document.body.append(input, label);
+  }
+  label.click();
+}
+
+export function haptic(kind: Kind = 'light') {
+  if (typeof navigator === 'undefined') return;
+  if ('vibrate' in navigator) { navigator.vibrate(PATTERNS[kind]); return; }
+  iosTick();
+  if (kind === 'success' || kind === 'error') setTimeout(iosTick, 90);
 }
 
 

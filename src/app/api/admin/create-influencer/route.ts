@@ -3,8 +3,6 @@ import { supabaseAdmin, supabaseServerClient } from '@/lib/supabaseServer';
 import { isAdmin } from '@/lib/roles';
 
 export async function POST(req: NextRequest) {
-  // Reject the request immediately unless it's genuinely coming from a
-  // logged-in admin session — this endpoint previously had no auth check at all.
   const authClient = supabaseServerClient();
   const { data: { user } } = await authClient.auth.getUser();
   if (!isAdmin(user)) {
@@ -18,14 +16,40 @@ export async function POST(req: NextRequest) {
   const commission_per_order = Number(body.commission_per_order) || 0;
   const couponCode = String(body.coupon_code || '').trim().toUpperCase();
 
-  if (!name || !email || password.length < 6) {
+  if (!name || !email || password.length < 8) {
     return NextResponse.json(
-      { message: 'Name, email and a password of at least 6 characters are required.' },
+      { message: 'Name, email and a password of at least 8 characters are required.' },
+      { status: 400 }
+    );
+  }
+  if (commission_per_order < 0) {
+    return NextResponse.json({ message: 'Commission cannot be negative.' }, { status: 400 });
+  }
+  if (couponCode && !/^[A-Z0-9_-]{3,30}$/.test(couponCode)) {
+    return NextResponse.json(
+      { message: 'Coupon code must be 3-30 characters: letters, numbers, - or _ only.' },
       { status: 400 }
     );
   }
 
   const supabase = supabaseAdmin();
+
+  // Check the coupon BEFORE creating anything, so we never half-create an influencer.
+  let existingCoupon: { id: number; influencer_id: string | null } | null = null;
+  if (couponCode) {
+    const { data } = await supabase
+      .from('coupons')
+      .select('id, influencer_id')
+      .eq('code', couponCode)
+      .maybeSingle();
+    existingCoupon = data;
+    if (existingCoupon?.influencer_id) {
+      return NextResponse.json(
+        { message: `Coupon "${couponCode}" is already linked to another influencer. Unlink it first on the Coupons page.` },
+        { status: 400 }
+      );
+    }
+  }
 
   const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
     email,
@@ -61,34 +85,39 @@ export async function POST(req: NextRequest) {
   }
 
   if (couponCode) {
-    const { error: updateError, count } = await supabase
-      .from('coupons')
-      .update({ influencer_id: influencer.id }, { count: 'exact' })
-      .eq('code', couponCode);
-
-    if (updateError) {
-      return NextResponse.json(
-        { message: `Influencer created, but coupon linking failed: ${updateError.message}` },
-        { status: 207 }
-      );
-    }
-
-    // No existing coupon had this code, so create a new one for this influencer.
-    if (!count) {
-      const { error: insertError } = await supabase.from('coupons').insert({
-        code: couponCode,
-        discount_type: 'percent',
-        discount_value: 10,
-        influencer_id: influencer.id,
-        active: true,
-      });
-
-      if (insertError) {
+    if (existingCoupon) {
+      // Coupon already exists: just link it. Its discount settings are left untouched.
+      const { error: linkError } = await supabase
+        .from('coupons')
+        .update({ influencer_id: influencer.id })
+        .eq('id', existingCoupon.id);
+      if (linkError) {
         return NextResponse.json(
-          { message: `Influencer created, but coupon linking failed: ${insertError.message}` },
+          { message: `Influencer created, but coupon linking failed: ${linkError.message}` },
           { status: 207 }
         );
       }
+    } else {
+      // New code: create it INACTIVE with 0 discount. Set the real discount on the
+      // Coupons page and enable it there.
+      const { error: insertError } = await supabase.from('coupons').insert({
+        code: couponCode,
+        discount_type: 'percent',
+        discount_value: 0,
+        influencer_id: influencer.id,
+        active: false,
+      });
+      if (insertError) {
+        return NextResponse.json(
+          { message: `Influencer created, but coupon creation failed: ${insertError.message}` },
+          { status: 207 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        influencer,
+        message: `Created. Coupon "${couponCode}" is OFF with 0 discount. Go to the Coupons page, set its discount and enable it.`,
+      });
     }
   }
 

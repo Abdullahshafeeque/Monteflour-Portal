@@ -20,8 +20,8 @@ async function getSession() {
       },
     }
   );
-  const { data: { session } } = await supabaseSession.auth.getSession();
-  return session;
+  const { data: { user } } = await supabaseSession.auth.getUser();
+  return user ? { user } : null;
 }
 
 export default async function InfluencerDashboard() {
@@ -55,7 +55,7 @@ export default async function InfluencerDashboard() {
     : { data: [] };
 
   const allOrders = orders || [];
-  const paidOrders = allOrders.filter((o: any) => o.payment_status === 'paid');
+  const paidOrders = allOrders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status !== 'cancelled');
   const commissionPerOrder = Number(influencer.commission_per_order || 0);
   const totalRevenue = paidOrders.reduce((sum: number, o: any) => sum + Number(o.total_amount || 0), 0);
   const totalCommissionEarned = paidOrders.reduce((sum: number, o: any) => sum + Number(o.quantity || 0), 0) * commissionPerOrder;
@@ -111,18 +111,33 @@ export default async function InfluencerDashboard() {
     const { data: inf } = await adminClient.from('influencers').select('*').eq('id', session.user.id).maybeSingle();
     if (!inf) return;
 
-    const { data: cpns } = await adminClient.from('coupons').select('code').eq('influencer_id', inf.id);
-    const codes = cpns?.map(c => c.code) || [];
+    // Only one pending request at a time (stops double-click duplicates).
+    const { data: pendingExisting } = await adminClient
+      .from('payout_requests')
+      .select('id')
+      .eq('influencer_id', inf.id)
+      .eq('status', 'pending')
+      .limit(1);
+    if (pendingExisting && pendingExisting.length > 0) return;
 
-    const { data: paidOrdersData } = await adminClient.from('orders')
-      .select('quantity')
-      .in('coupon_code', codes.length ? codes : ['__none__'])
+    const { data: cpns } = await adminClient.from('coupons').select('code').eq('influencer_id', inf.id);
+    const codes = cpns?.map((c: any) => c.code) || [];
+    if (codes.length === 0) return;
+
+    // Same rule as the dashboard: coupon OR link tag, paid, not cancelled.
+    const list = codes.map((c: string) => `"${c}"`).join(',');
+    const { data: paidOrdersData } = await adminClient
+      .from('orders')
+      .select('quantity, fulfillment_status')
+      .or(`coupon_code.in.(${list}),utm_campaign.in.(${list})`)
       .eq('payment_status', 'paid');
 
-    const totalUnits = (paidOrdersData || []).reduce((sum: number, o: any) => sum + Number(o.quantity || 0), 0);
+    const totalUnits = (paidOrdersData || [])
+      .filter((o: any) => o.fulfillment_status !== 'cancelled')
+      .reduce((sum: number, o: any) => sum + Number(o.quantity || 0), 0);
     const earned = totalUnits * Number(inf.commission_per_order || 0);
     const { data: existingPayouts } = await adminClient.from('payout_requests').select('amount').eq('influencer_id', inf.id);
-    const requested = existingPayouts?.reduce((sum, p) => sum + Number(p.amount), 0) || 0;
+    const requested = existingPayouts?.reduce((sum: number, p: any) => sum + Number(p.amount), 0) || 0;
 
     const balance = Math.round((earned - requested) * 100) / 100;
     if (balance <= 0) return;

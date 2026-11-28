@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { supabaseAdmin } from '@/lib/supabaseServer';
 import { addCoupon, toggleCoupon, deleteCoupon } from '../actions';
 
@@ -5,10 +6,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function CouponsPage() {
   const supabase = supabaseAdmin();
-  
+
   const { data: coupons } = await supabase
     .from('coupons')
-    .select('*')
+    .select('*, influencers(name)')
     .order('created_at', { ascending: false });
 
   const list = coupons || [];
@@ -60,7 +61,7 @@ export default async function CouponsPage() {
           <thead>
             <tr>
               <th>Code</th><th>Discount</th><th>Used / Max</th><th>Min Order</th>
-              <th>Expires</th><th>Status</th><th>Actions</th>
+              <th>Expires</th><th>Influencer</th><th>Status</th><th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -71,14 +72,18 @@ export default async function CouponsPage() {
                 <td>{c.used_count} / {c.max_uses ?? '∞'}</td>
                 <td>₹{Number(c.min_order_amount).toFixed(0)}</td>
                 <td>{c.expires_at || 'Never'}</td>
+                <td>{c.influencers?.name || '—'}</td>
                 <td><span className={`badge ${c.active ? 'on' : 'off'}`}>{c.active ? 'Active' : 'Off'}</span></td>
                 <td>
+                  <Link href={`/admin/coupons/${c.id}`} className="mini-btn toggle" style={{ textDecoration: 'none', display: 'inline-block' }}>Edit</Link>
                   <form action={toggleCoupon.bind(null, c.id, c.active)} style={{ display: 'inline' }}>
                     <button className="mini-btn toggle">{c.active ? 'Disable' : 'Enable'}</button>
                   </form>
-                  <form action={deleteCoupon.bind(null, c.id)} style={{ display: 'inline' }}>
-                    <button className="mini-btn delete">Delete</button>
-                  </form>
+                  {c.used_count === 0 && (
+                    <form action={deleteCoupon.bind(null, c.id)} style={{ display: 'inline' }}>
+                      <button className="mini-btn delete">Delete</button>
+                    </form>
+                  )}
                 </td>
               </tr>
             ))}

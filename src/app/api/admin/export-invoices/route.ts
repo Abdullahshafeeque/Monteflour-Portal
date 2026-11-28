@@ -89,8 +89,11 @@ export async function GET(req: NextRequest) {
 }
 
 function csvEscape(value: unknown): string {
-  const str = String(value ?? '');
-  // Quote any field containing a comma, quote, or newline; double up internal quotes.
+  let str = String(value ?? '');
+  // Stop spreadsheet programs from treating customer text as a formula.
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
   if (/[",\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

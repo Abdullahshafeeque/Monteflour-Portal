@@ -1,7 +1,10 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabaseServer';
 import { requireAdmin } from '@/lib/requireAdmin';
+
+const COUPON_CODE_RE = /^[A-Z0-9_-]{3,30}$/;
 
 export async function addCoupon(formData: FormData) {
   await requireAdmin();
@@ -14,7 +17,11 @@ export async function addCoupon(formData: FormData) {
   const expiresRaw = String(formData.get('expires_at') || '').trim();
   const expires_at = expiresRaw || null;
 
-  if (!code || !discount_value) return;
+  if (!COUPON_CODE_RE.test(code)) return;
+  if (!Number.isFinite(discount_value) || discount_value <= 0) return;
+  if (discount_type === 'percent' && discount_value > 100) return;
+  if (max_uses !== null && (!Number.isInteger(max_uses) || max_uses < 1)) return;
+  if (!Number.isFinite(min_order_amount) || min_order_amount < 0) return;
 
   const supabase = supabaseAdmin();
   await supabase.from('coupons').insert({
@@ -39,57 +46,82 @@ export async function toggleCoupon(id: number, active: boolean) {
 export async function deleteCoupon(id: number) {
   await requireAdmin();
   const supabase = supabaseAdmin();
+  const { data: coupon } = await supabase
+    .from('coupons')
+    .select('used_count')
+    .eq('id', id)
+    .maybeSingle();
+  // A coupon that has been used must stay, otherwise past orders lose their link.
+  if (!coupon || coupon.used_count > 0) return;
   await supabase.from('coupons').delete().eq('id', id);
   revalidatePath('/admin/coupons');
 }
 
-export async function createInfluencer(prevState: any, formData: FormData) {
+export async function updateCoupon(formData: FormData) {
   await requireAdmin();
-  const name = String(formData.get('name'));
-  const email = String(formData.get('email'));
-  const password = String(formData.get('password'));
-  const commission = Number(formData.get('commission'));
-  const couponCode = String(formData.get('coupon_code')).toUpperCase();
+  const id = Number(formData.get('id'));
+  if (!Number.isInteger(id) || id <= 0) redirect('/admin/coupons');
 
-  const supabase = supabaseAdmin();
-  
-  // 1. Create Auth User
-  const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-  });
-  
-  if (authError || !authData.user) return { error: authError?.message, success: false };
-
-  // 2. Create Influencer Profile
-  await supabase.from('influencers').insert({
-    id: authData.user.id,
-    name,
-    email,
-    commission_per_order: commission
-  });
-
-  // 3. Generate their exclusive coupon (skip if no code was entered)
-  if (couponCode && couponCode !== 'NULL') {
-    const { error: couponError } = await supabase.from('coupons').insert({
-      code: couponCode,
-      discount_type: 'percent',
-      discount_value: 10,
-      influencer_id: authData.user.id,
-      active: true,
-    });
-
-    if (couponError) {
-      // Roll back the half-created influencer so retrying with a different code works cleanly
-      await supabase.from('influencers').delete().eq('id', authData.user.id);
-      await supabase.auth.admin.deleteUser(authData.user.id);
-      return { error: `Coupon code "${couponCode}" is already in use. Influencer was not created.`, success: false };
-    }
+  function fail(msg: string): never {
+    redirect(`/admin/coupons/${id}?error=${encodeURIComponent(msg)}`);
   }
 
+  const supabase = supabaseAdmin();
+  const { data: existing } = await supabase
+    .from('coupons')
+    .select('id, code, used_count')
+    .eq('id', id)
+    .maybeSingle();
+  if (!existing) redirect('/admin/coupons');
+
+  // The code can only be renamed if nobody has used it yet. Past orders store the
+  // code as text, so renaming a used code would break influencer commission tracking.
+  let code = existing.code as string;
+  if (existing.used_count === 0) {
+    code = String(formData.get('code') || '').trim().toUpperCase();
+    if (!COUPON_CODE_RE.test(code)) fail('Code must be 3-30 characters: letters, numbers, - or _ only.');
+  }
+
+  const discount_type = formData.get('discount_type') === 'flat' ? 'flat' : 'percent';
+  const discount_value = Number(formData.get('discount_value'));
+  if (!Number.isFinite(discount_value) || discount_value <= 0) fail('Discount value must be more than 0.');
+  if (discount_type === 'percent' && discount_value > 100) fail('A percent discount cannot be more than 100.');
+
+  const maxUsesRaw = String(formData.get('max_uses') || '').trim();
+  const max_uses = maxUsesRaw ? parseInt(maxUsesRaw) : null;
+  if (max_uses !== null && (!Number.isInteger(max_uses) || max_uses < 1)) fail('Max uses must be a whole number of 1 or more.');
+
+  const min_order_amount = Number(formData.get('min_order_amount') || 0);
+  if (!Number.isFinite(min_order_amount) || min_order_amount < 0) fail('Minimum order cannot be negative.');
+
+  const expiresRaw = String(formData.get('expires_at') || '').trim();
+  const expires_at = expiresRaw || null;
+  const active = formData.get('active') === 'on';
+
+  const influencerRaw = String(formData.get('influencer_id') || '').trim();
+  let influencer_id: string | null = null;
+  if (influencerRaw) {
+    const { data: inf } = await supabase
+      .from('influencers')
+      .select('id')
+      .eq('id', influencerRaw)
+      .maybeSingle();
+    if (!inf) fail('That influencer does not exist.');
+    influencer_id = influencerRaw;
+  }
+
+  const { error } = await supabase
+    .from('coupons')
+    .update({ code, discount_type, discount_value, max_uses, min_order_amount, expires_at, active, influencer_id })
+    .eq('id', id);
+
+  if (error) {
+    fail(error.code === '23505' ? `The code "${code}" already exists.` : error.message);
+  }
+
+  revalidatePath('/admin/coupons');
   revalidatePath('/admin/influencers');
-  return { error: null, success: true };
+  redirect('/admin/coupons');
 }
 
 export async function deleteInfluencer(id: string) {

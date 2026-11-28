@@ -17,18 +17,19 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  const { data: { session } } = await supabase.auth.getSession();
+  // getUser() asks Supabase to confirm the login is real; getSession() does not.
+  const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
   const isAdminRoute = path.startsWith('/admin') || path.startsWith('/api/admin');
   const isInfluencerRoute = path.startsWith('/influencer');
 
-  if (!session) {
+  if (!user) {
     const url = request.nextUrl.clone();
     url.pathname = isInfluencerRoute ? '/influencer-login' : '/admin-login';
     return NextResponse.redirect(url);
   }
 
-  const userIsAdmin = isAdmin(session.user);
+  const userIsAdmin = isAdmin(user);
 
   if (isAdminRoute && !userIsAdmin) {
     const url = request.nextUrl.clone();

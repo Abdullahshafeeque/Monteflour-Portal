@@ -37,7 +37,7 @@ export default async function InfluencerDetailPage({ params }: { params: { id: s
     : { data: [] as any[] };
 
   const allOrders = orders || [];
-  const paidOrders = allOrders.filter((o: any) => o.payment_status === 'paid');
+  const paidOrders = allOrders.filter((o: any) => o.payment_status === 'paid' && o.fulfillment_status !== 'cancelled');
   const failedOrders = allOrders.filter((o: any) => o.payment_status === 'failed');
   const pendingOrders = allOrders.filter((o: any) => o.payment_status === 'pending');
 
